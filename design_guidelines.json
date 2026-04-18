@@ -1,0 +1,161 @@
+{
+  "project_name": "AnimeX Pro",
+  "theme_archetype": {
+    "theme": "DARK",
+    "archetype": "5 (Jewel & Luxury - Cinematic/Moody Variant)",
+    "reasoning": "A Netflix-style anime streaming app requires an immersive, purely dark environment to let colorful video thumbnails and hero banners shine. Deep void colors with high-saturation crimson red accents create an 'Otaku Cinematic' vibe that feels premium and exciting."
+  },
+  "colors": {
+    "background": {
+      "default": "#030305",
+      "surface": "#0B0B13",
+      "surface_elevated": "#141420"
+    },
+    "primary": {
+      "default": "#E11D48",
+      "hover": "#BE123C",
+      "active": "#9F1239"
+    },
+    "text": {
+      "primary": "#FFFFFF",
+      "secondary": "#A1A1B5",
+      "disabled": "#525266"
+    },
+    "border": {
+      "default": "#1A1A2A",
+      "focus": "#E11D48"
+    },
+    "accents": {
+      "success": "#10B981",
+      "warning": "#F59E0B",
+      "error": "#EF4444"
+    },
+    "rules": [
+      "No pure black (#000000) except inside the video player container to prevent OLED smearing while maintaining contrast.",
+      "The primary color (Crimson) should only be used for active navigation states, primary Call-To-Actions (Play buttons), and loading indicators.",
+      "Surfaces must rely on subtle 1px inner borders (border-white/5) instead of drop shadows since shadows don't render well on deep black."
+    ]
+  },
+  "typography": {
+    "font_families": {
+      "heading": "Outfit, sans-serif",
+      "body": "Manrope, sans-serif"
+    },
+    "scales": {
+      "h1_hero": "text-4xl sm:text-5xl font-black tracking-tighter",
+      "h2_section": "text-2xl font-bold tracking-tight",
+      "h3_card": "text-lg font-semibold",
+      "body": "text-sm sm:text-base leading-relaxed",
+      "metadata": "text-xs font-medium tracking-wide uppercase"
+    },
+    "rules": [
+      "Never use Inter for headings. Use Outfit for its punchy, geometric structure that fits gaming/anime tech.",
+      "Anime titles over hero banners must have a subtle text-shadow or a gradient overlay behind them to ensure APCA contrast compliance.",
+      "Metadata (e.g., '2026 • 24 Episodes • TV-MA') must be uppercase, tiny, and use the secondary text color."
+    ]
+  },
+  "spacing_and_layout": {
+    "philosophy": "Mobile-First Cinema. Optimize for vertical scroll discovery and horizontal swipe carousels.",
+    "container": "w-full max-w-md mx-auto min-h-screen bg-[#030305] relative pb-20 (to accommodate bottom nav)",
+    "padding": "px-4 sm:px-6",
+    "rails": "flex overflow-x-auto snap-x snap-mandatory gap-4 scrollbar-hide py-2",
+    "aspect_ratios": {
+      "hero_banner": "aspect-video or 4:5 for top of home page",
+      "anime_poster": "aspect-[2/3] w-32 sm:w-36 flex-shrink-0 snap-start"
+    },
+    "rules": [
+      "Use heavy negative space between horizontal category rails (py-6 or py-8) to give breathing room.",
+      "No rounded corners on the main hero banner (it must bleed to the edges), but use rounded-lg or rounded-xl on 2:3 poster thumbnails."
+    ]
+  },
+  "components": {
+    "bottom_navigation": {
+      "style": "Crystal Glassmorphism",
+      "classes": "fixed bottom-0 w-full max-w-md mx-auto h-16 backdrop-blur-xl bg-[#030305]/80 border-t border-white/5 flex justify-around items-center z-50",
+      "active_state": "text-[#E11D48] scale-110 transition-transform",
+      "inactive_state": "text-[#A1A1B5]"
+    },
+    "hero_carousel": {
+      "style": "Gradient Fade",
+      "classes": "relative w-full h-[60vh] flex flex-col justify-end",
+      "overlay": "absolute inset-0 bg-gradient-to-t from-[#030305] via-[#030305]/40 to-transparent",
+      "content": "relative z-10 p-4 pb-8 space-y-3"
+    },
+    "anime_card": {
+      "style": "Flat Imagery",
+      "classes": "relative overflow-hidden rounded-xl bg-[#0B0B13] border border-white/5 transition-transform active:scale-95 cursor-pointer",
+      "hover_effect": "hover:ring-2 hover:ring-[#E11D48] transition-all duration-300"
+    },
+    "buttons": {
+      "primary": "bg-[#E11D48] text-white font-bold rounded-full px-6 py-3 flex items-center justify-center gap-2 active:bg-[#BE123C]",
+      "secondary": "bg-white/10 text-white font-bold rounded-full px-6 py-3 flex items-center justify-center gap-2 backdrop-blur-md active:bg-white/20"
+    },
+    "video_player": {
+      "style": "Pure Black Immersive",
+      "container": "w-full bg-black aspect-video relative group",
+      "controls": "absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-between p-4"
+    },
+    "category_chips": {
+      "style": "Pill / Chip",
+      "classes": "px-4 py-1.5 rounded-full border border-white/10 bg-white/5 text-sm font-medium whitespace-nowrap active:bg-[#E11D48] active:border-[#E11D48]"
+    }
+  },
+  "motion_and_interactions": {
+    "page_transitions": "Fade-in with slight upward translate (Y: 10px -> 0px) over 0.3s ease-out.",
+    "horizontal_scroll": "Native smooth scrolling with CSS snap points (snap-mandatory).",
+    "tap_feedback": "All interactive cards and buttons must scale down to 95% on active/press state.",
+    "loading_state": "Shimmer effect (skeleton) using background linear gradients transitioning from #0B0B13 to #1A1A2A."
+  },
+  "media_urls": {
+    "hero_banners": [
+      {
+        "url": "https://images.unsplash.com/photo-1766285511125-cc64f94347d0?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NzB8MHwxfHNlYXJjaHwyfHxhbmltZSUyMGFlc3RoZXRpYyUyMG5pZ2h0fGVufDB8fHx8MTc3NjUzMzMyNHww&ixlib=rb-4.1.0&q=85",
+        "category": "hero",
+        "description": "Anime girl displayed on a store window at night, great for primary trending anime banner."
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1641650265007-b2db704cd9f3?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxODh8MHwxfHNlYXJjaHwxfHxjeWJlcnB1bmslMjBuZW9uJTIwY2l0eSUyMG5pZ2h0fGVufDB8fHx8MTc3NjUzMzMxOHww&ixlib=rb-4.1.0&q=85",
+        "category": "hero",
+        "description": "Cyberpunk building with neon triangle, great for sci-fi/mecha anime feature."
+      }
+    ],
+    "anime_posters": [
+      {
+        "url": "https://images.unsplash.com/photo-1746960854615-d99ee8e55b96?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1MDZ8MHwxfHNlYXJjaHwyfHxzYW11cmFpJTIwc3dvcmQlMjBkYXJrfGVufDB8fHx8MTc3NjUzMzMyM3ww&ixlib=rb-4.1.0&q=85",
+        "category": "poster_action",
+        "description": "Man kneels with swords in a dramatic pose, perfect for action anime poster (2:3)."
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1770034285769-4a5a3f410346?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2NzV8MHwxfHNlYXJjaHwyfHxmYW50YXN5JTIwbGFuZHNjYXBlJTIwcGFpbnRpbmd8ZW58MHx8fHwxNzc2NTMzMzE4fDA&ixlib=rb-4.1.0&q=85",
+        "category": "poster_fantasy",
+        "description": "Rustic cabin in a vibrant purple forest landscape, perfect for fantasy/isekai anime poster (2:3)."
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1547355253-ff0740f6e8c1?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxODF8MHwxfHNlYXJjaHwxfHxsb2ZpJTIwYWVzdGhldGljJTIwcG9ydHJhaXR8ZW58MHx8fHwxNzc2NTMzMzE4fDA&ixlib=rb-4.1.0&q=85",
+        "category": "poster_drama",
+        "description": "Woman sitting on stool inside dim room, good for slice-of-life/drama poster (2:3)."
+      }
+    ],
+    "avatars": [
+      {
+        "url": "https://images.unsplash.com/photo-1641298583600-7d6ad2098298?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjY2NzZ8MHwxfHNlYXJjaHwxfHxhbmltZSUyMGNvc3BsYXklMjBjaGFyYWN0ZXJ8ZW58MHx8fHwxNzc2NTMzMzE4fDA&ixlib=rb-4.1.0&q=85",
+        "category": "user_avatar",
+        "description": "Woman with blue lines painted on her face, anime cosplay aesthetic for user profile."
+      }
+    ]
+  },
+  "testing_attributes": {
+    "rules": [
+      "All interactive elements MUST include a data-testid attribute.",
+      "Use kebab-case and role-based naming (e.g., data-testid='bottom-nav-home', data-testid='play-hero-button')."
+    ]
+  },
+  "instructions_to_main_agent": [
+    "This is a mobile-web layout. Wrap the main app content in a `<div className='w-full max-w-md mx-auto min-h-screen relative'>` container so it looks like a mobile app even on desktop browsers.",
+    "Implement Lucide Icons or Phosphor icons for the bottom navigation (Home, Search, Favorites, Profile).",
+    "Do NOT use generic standard Shadcn cards for anime lists. Build custom raw HTML/Tailwind divs with aspect-[2/3] and snap-x behavior.",
+    "Use framer-motion for page transitions and the Continue Watching progress bars.",
+    "Use the provided `media_urls` to populate mock data for the Home feed (Trending, Popular, Latest) and Hero Banner. Do not use generic placeholders.",
+    "The Hero Banner must have an absolute gradient overlay at the bottom so the text 'Watch Now' is perfectly legible."
+  ]
+}
