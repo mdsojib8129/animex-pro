@@ -67,6 +67,7 @@ export default function AnimeDetails() {
         title: anime.title,
         episodeTitle: ep.title,
         videoUrl: ep.video_url,
+        subtitleUrl: ep.subtitle_url || '',
       },
     });
   };

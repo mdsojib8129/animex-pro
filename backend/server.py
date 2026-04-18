@@ -103,6 +103,7 @@ class Episode(BaseModel):
     title: str
     duration: int = 0  # seconds
     video_url: str
+    subtitle_url: Optional[str] = None  # .vtt URL
     thumbnail: Optional[str] = None
 
 class AnimeCreate(BaseModel):
@@ -630,6 +631,7 @@ def _make_episodes(n: int = 6) -> List[dict]:
             "title": f"Episode {i}",
             "duration": 600 + (i * 30),
             "video_url": SAMPLE_VIDEOS[(i - 1) % len(SAMPLE_VIDEOS)],
+            "subtitle_url": None,
             "thumbnail": None,
         })
     return eps

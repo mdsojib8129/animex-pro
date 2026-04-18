@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect, useCallback } from 'react';
+import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -17,6 +17,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { api } from '../src/api';
 import { Colors } from '../src/theme';
+import { loadVttCues, cueAtTime, VttCue } from '../src/vtt';
 
 const { width: W, height: H } = Dimensions.get('window');
 
@@ -36,7 +37,12 @@ export default function Player() {
     title: string;
     episodeTitle: string;
     videoUrl: string;
+    subtitleUrl?: string;
   }>();
+
+  const videoUrl = String(params.videoUrl || '');
+  const subtitleUrl = String(params.subtitleUrl || '').trim();
+  const isHls = useMemo(() => /\.m3u8(\?|$)/i.test(videoUrl), [videoUrl]);
 
   const videoRef = useRef<Video | null>(null);
   const [status, setStatus] = useState<AVPlaybackStatus | null>(null);
@@ -44,12 +50,32 @@ export default function Player() {
   const [loading, setLoading] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
   const [barWidth, setBarWidth] = useState(1);
+  const [ccEnabled, setCcEnabled] = useState(!!subtitleUrl);
+  const [cues, setCues] = useState<VttCue[]>([]);
+  const [ccLoading, setCcLoading] = useState(false);
   const hideTimer = useRef<any>(null);
 
   const isLoaded = status?.isLoaded === true;
   const isPlaying = isLoaded && (status as any)?.isPlaying;
   const positionMs = isLoaded ? (status as any)?.positionMillis ?? 0 : 0;
   const durationMs = isLoaded ? (status as any)?.durationMillis ?? 0 : 0;
+
+  const currentCue = useMemo(
+    () => (ccEnabled && cues.length ? cueAtTime(cues, positionMs) : ''),
+    [ccEnabled, cues, positionMs]
+  );
+
+  // Load VTT cues when subtitle URL present
+  useEffect(() => {
+    if (!subtitleUrl) {
+      setCues([]);
+      return;
+    }
+    setCcLoading(true);
+    loadVttCues(subtitleUrl)
+      .then(setCues)
+      .finally(() => setCcLoading(false));
+  }, [subtitleUrl]);
 
   // Auto-hide controls
   const scheduleHide = useCallback(() => {
@@ -140,7 +166,10 @@ export default function Player() {
       <Pressable style={styles.playerArea} onPress={() => setShowControls((s) => !s)}>
         <Video
           ref={videoRef}
-          source={{ uri: String(params.videoUrl || '') }}
+          source={{
+            uri: videoUrl,
+            overrideFileExtensionAndroid: isHls ? 'm3u8' : undefined,
+          }}
           style={StyleSheet.absoluteFillObject}
           resizeMode={ResizeMode.CONTAIN}
           useNativeControls={false}
@@ -150,6 +179,13 @@ export default function Player() {
           onPlaybackStatusUpdate={(s) => setStatus(s)}
           onError={() => setLoading(false)}
         />
+
+        {/* VTT caption overlay (cross-platform) */}
+        {ccEnabled && currentCue ? (
+          <View style={styles.ccBox} pointerEvents="none">
+            <Text style={styles.ccText}>{currentCue}</Text>
+          </View>
+        ) : null}
 
         {loading ? (
           <View style={styles.centerOverlay}>
@@ -172,20 +208,35 @@ export default function Player() {
                 <Text numberOfLines={1} style={styles.titleTxt}>
                   {params.title}
                 </Text>
-                <Text numberOfLines={1} style={styles.epTxt}>
-                  {params.episodeTitle}
-                </Text>
+                <View style={styles.subRow}>
+                  <Text numberOfLines={1} style={styles.epTxt}>
+                    {params.episodeTitle}
+                  </Text>
+                  <View style={[styles.fmtPill, isHls ? styles.fmtHls : styles.fmtMp4]}>
+                    <Text style={styles.fmtPillTxt}>{isHls ? 'HLS' : 'MP4'}</Text>
+                  </View>
+                </View>
               </View>
+              {subtitleUrl ? (
+                <TouchableOpacity
+                  onPress={() => setCcEnabled((v) => !v)}
+                  style={[styles.iconBtn, ccEnabled && styles.iconBtnActive]}
+                  testID="player-cc"
+                >
+                  <Ionicons
+                    name={ccLoading ? 'hourglass-outline' : 'chatbubble-ellipses'}
+                    size={18}
+                    color={ccEnabled ? '#fff' : 'rgba(255,255,255,0.6)'}
+                  />
+                  <Text style={[styles.ccLabel, ccEnabled && { color: '#fff' }]}>CC</Text>
+                </TouchableOpacity>
+              ) : null}
               <TouchableOpacity
                 onPress={toggleFullscreen}
                 style={styles.iconBtn}
                 testID="player-fullscreen"
               >
-                <Ionicons
-                  name={fullscreen ? 'contract' : 'expand'}
-                  size={22}
-                  color="#fff"
-                />
+                <Ionicons name={fullscreen ? 'contract' : 'expand'} size={22} color="#fff" />
               </TouchableOpacity>
             </View>
 
@@ -323,5 +374,35 @@ const styles = StyleSheet.create({
     top: 2,
     borderWidth: 2,
     borderColor: '#fff',
+  },
+  subRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  fmtPill: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  fmtPillTxt: { color: '#fff', fontSize: 9, fontWeight: '900', letterSpacing: 0.5 },
+  fmtHls: { backgroundColor: 'rgba(16,185,129,0.35)', borderWidth: 1, borderColor: '#10B981' },
+  fmtMp4: { backgroundColor: 'rgba(59,130,246,0.35)', borderWidth: 1, borderColor: '#3B82F6' },
+  iconBtnActive: { backgroundColor: 'rgba(225,29,72,0.6)' },
+  ccLabel: { color: 'rgba(255,255,255,0.6)', fontSize: 8, fontWeight: '900', marginTop: 1 },
+  ccBox: {
+    position: 'absolute',
+    left: 20,
+    right: 20,
+    bottom: 110,
+    alignItems: 'center',
+    pointerEvents: 'none' as any,
+  },
+  ccText: {
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '700',
+    textAlign: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 6,
+    maxWidth: '100%',
   },
 });

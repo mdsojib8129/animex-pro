@@ -43,9 +43,13 @@ export default function AdminDashboard() {
     popular: true,
     latest: true,
     categories: [] as string[],
-    videoUrls: [
-      'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
-    ],
+    episodes: [
+      {
+        title: 'Episode 1',
+        video_url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
+        subtitle_url: '',
+      },
+    ] as { title: string; video_url: string; subtitle_url: string }[],
   });
 
   const load = useCallback(async () => {
@@ -92,6 +96,11 @@ export default function AdminDashboard() {
       Alert.alert('Missing fields', 'Please fill title and description');
       return;
     }
+    const validEps = form.episodes.filter((e) => e.video_url && e.video_url.trim());
+    if (!validEps.length) {
+      Alert.alert('No episodes', 'Add at least one episode with a video URL');
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
@@ -106,15 +115,15 @@ export default function AdminDashboard() {
         trending: form.trending,
         popular: form.popular,
         latest: form.latest,
-        episodes: form.videoUrls.filter(Boolean).map((url, i) => ({
+        episodes: validEps.map((e, i) => ({
           number: i + 1,
-          title: `Episode ${i + 1}`,
+          title: e.title?.trim() || `Episode ${i + 1}`,
           duration: 1200,
-          video_url: url,
+          video_url: e.video_url.trim(),
+          subtitle_url: e.subtitle_url?.trim() || null,
         })),
       };
       await api.adminCreateAnime(payload);
-      // Fire-and-forget broadcast so existing users are notified
       api
         .adminBroadcast(
           'New anime available!',
@@ -122,7 +131,13 @@ export default function AdminDashboard() {
         )
         .catch(() => {});
       setModal(false);
-      setForm((f) => ({ ...f, title: '', description: '', categories: [] }));
+      setForm((f) => ({
+        ...f,
+        title: '',
+        description: '',
+        categories: [],
+        episodes: [{ title: 'Episode 1', video_url: '', subtitle_url: '' }],
+      }));
       load();
     } catch (e: any) {
       Alert.alert('Error', e?.message || 'Failed to create');
@@ -130,6 +145,27 @@ export default function AdminDashboard() {
       setSaving(false);
     }
   };
+
+  const addEpisode = () =>
+    setForm((f) => ({
+      ...f,
+      episodes: [
+        ...f.episodes,
+        { title: `Episode ${f.episodes.length + 1}`, video_url: '', subtitle_url: '' },
+      ],
+    }));
+
+  const removeEpisode = (idx: number) =>
+    setForm((f) => ({
+      ...f,
+      episodes: f.episodes.filter((_, i) => i !== idx),
+    }));
+
+  const updateEpisode = (idx: number, key: 'title' | 'video_url' | 'subtitle_url', value: string) =>
+    setForm((f) => ({
+      ...f,
+      episodes: f.episodes.map((e, i) => (i === idx ? { ...e, [key]: value } : e)),
+    }));
 
   const onDelete = (a: Anime) => {
     Alert.alert('Delete anime?', `This will permanently remove "${a.title}".`, [
@@ -275,12 +311,74 @@ export default function AdminDashboard() {
                   );
                 })}
               </View>
-              <FormField
-                label="Episode Video URL"
-                value={form.videoUrls[0]}
-                onChangeText={(t) => setForm((f) => ({ ...f, videoUrls: [t] }))}
-                testID="admin-form-video"
-              />
+              <View style={{ marginTop: Spacing.md }}>
+                <View style={styles.epHead}>
+                  <Text style={styles.flbl}>Episodes ({form.episodes.length})</Text>
+                  <TouchableOpacity onPress={addEpisode} style={styles.addEpBtn} testID="admin-add-episode">
+                    <Ionicons name="add" size={14} color={Colors.primary} />
+                    <Text style={styles.addEpTxt}>Add episode</Text>
+                  </TouchableOpacity>
+                </View>
+                {form.episodes.map((ep, idx) => (
+                  <View key={idx} style={styles.epBox} testID={`admin-ep-${idx}`}>
+                    <View style={styles.epHead}>
+                      <Text style={styles.epNumL}>Episode {idx + 1}</Text>
+                      {form.episodes.length > 1 ? (
+                        <TouchableOpacity
+                          onPress={() => removeEpisode(idx)}
+                          testID={`admin-remove-ep-${idx}`}
+                        >
+                          <Ionicons name="close-circle" size={18} color={Colors.error} />
+                        </TouchableOpacity>
+                      ) : null}
+                    </View>
+                    <TextInput
+                      value={ep.title}
+                      onChangeText={(t) => updateEpisode(idx, 'title', t)}
+                      placeholder="Episode title"
+                      placeholderTextColor={Colors.textDisabled}
+                      style={styles.epInput}
+                      testID={`admin-ep-title-${idx}`}
+                    />
+                    <TextInput
+                      value={ep.video_url}
+                      onChangeText={(t) => updateEpisode(idx, 'video_url', t)}
+                      placeholder="Video URL (.mp4 / .m3u8 HLS)"
+                      placeholderTextColor={Colors.textDisabled}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      style={styles.epInput}
+                      testID={`admin-ep-video-${idx}`}
+                    />
+                    <TextInput
+                      value={ep.subtitle_url}
+                      onChangeText={(t) => updateEpisode(idx, 'subtitle_url', t)}
+                      placeholder="Subtitles URL (.vtt) — optional"
+                      placeholderTextColor={Colors.textDisabled}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      style={styles.epInput}
+                      testID={`admin-ep-sub-${idx}`}
+                    />
+                    <View style={styles.epFmtRow}>
+                      {ep.video_url.includes('.m3u8') ? (
+                        <View style={[styles.fmt, styles.fmtHls]}>
+                          <Text style={styles.fmtTxt}>HLS</Text>
+                        </View>
+                      ) : ep.video_url ? (
+                        <View style={[styles.fmt, styles.fmtMp4]}>
+                          <Text style={styles.fmtTxt}>MP4</Text>
+                        </View>
+                      ) : null}
+                      {ep.subtitle_url ? (
+                        <View style={[styles.fmt, styles.fmtVtt]}>
+                          <Text style={styles.fmtTxt}>CC</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                  </View>
+                ))}
+              </View>
               <View style={styles.switches}>
                 <SwitchRow
                   label="Trending"
@@ -529,4 +627,48 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   saveBtnTxt: { color: '#fff', fontWeight: '800', fontSize: 15 },
+  epHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  epNumL: { color: '#fff', fontWeight: '800', fontSize: 13 },
+  addEpBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+    borderColor: Colors.primary,
+    backgroundColor: 'rgba(225,29,72,0.08)',
+  },
+  addEpTxt: { color: Colors.primary, fontSize: 11, fontWeight: '800' },
+  epBox: {
+    marginTop: 10,
+    padding: 12,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    gap: 8,
+  },
+  epInput: {
+    backgroundColor: Colors.surfaceElevated,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    color: '#fff',
+    borderWidth: 1,
+    borderColor: Colors.border,
+    fontSize: 13,
+  },
+  epFmtRow: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
+  fmt: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 4 },
+  fmtHls: { backgroundColor: 'rgba(16,185,129,0.15)', borderWidth: 1, borderColor: '#10B981' },
+  fmtMp4: { backgroundColor: 'rgba(59,130,246,0.15)', borderWidth: 1, borderColor: '#3B82F6' },
+  fmtVtt: { backgroundColor: 'rgba(245,158,11,0.15)', borderWidth: 1, borderColor: '#F59E0B' },
+  fmtTxt: { color: '#fff', fontSize: 9, fontWeight: '900', letterSpacing: 0.5 },
 });

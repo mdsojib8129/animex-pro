@@ -109,6 +109,7 @@ export type Episode = {
   title: string;
   duration: number;
   video_url: string;
+  subtitle_url?: string | null;
   thumbnail?: string | null;
 };
 
