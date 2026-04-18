@@ -197,8 +197,8 @@ async def _record_failed_login(identifier: str):
 @api_router.post("/auth/login")
 async def login(body: LoginReq, request: Request, response: Response):
     email = body.email.lower().strip()
-    ip = request.client.host if request.client else "unknown"
-    identifier = f"{ip}:{email}"
+    # Use email-only as identifier so lockout survives load-balanced client IPs
+    identifier = f"email:{email}"
     await _check_lockout(identifier)
     user = await db.users.find_one({"email": email})
     if not user or not verify_password(body.password, user["password_hash"]):
