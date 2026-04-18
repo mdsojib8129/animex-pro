@@ -182,7 +182,7 @@ export default function Player() {
 
         {/* VTT caption overlay (cross-platform) */}
         {ccEnabled && currentCue ? (
-          <View style={styles.ccBox} pointerEvents="none">
+          <View style={styles.ccBox}>
             <Text style={styles.ccText}>{currentCue}</Text>
           </View>
         ) : null}

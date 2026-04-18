@@ -1,46 +1,44 @@
-# AnimeX Pro — Product Requirements (v1.1)
+# AnimeX Pro — Product Requirements (v1.2)
 
 ## Stack
-- **Backend**: FastAPI + MongoDB (Motor), JWT auth, bcrypt
-- **Frontend**: React Native (Expo 54) + Expo Router
-- **Video**: expo-av (custom controls)
-- **Push**: expo-notifications + Expo Push Service
-- **Data**: 125 real anime auto-seeded from Jikan (MyAnimeList) API
+- Backend: FastAPI + MongoDB (Motor), JWT auth, bcrypt
+- Frontend: React Native (Expo 54) + Expo Router
+- Video: expo-av (HLS + MP4) with custom controls
+- Subtitles: custom WebVTT parser (src/vtt.ts) + overlay
+- Push: expo-notifications + Expo Push Service
+- Data: 125 real anime auto-seeded from Jikan (MyAnimeList)
 
-## Features
-### v1.0 (shipped)
-- JWT auth (login/signup/logout/me), bcrypt, brute-force lockout (email-based identifier)
-- Home (hero carousel, rails, categories, continue watching)
-- Anime detail + built-in video player (play/pause, rewind/forward 10s, fullscreen, seek)
-- Favorites, Search, Profile, Admin dashboard
+## Feature evolution
+### v1.0 — MVP (shipped)
+Auth, home, anime detail, video player, favorites, search, profile, admin dashboard.
 
-### v1.1 (new)
-- **100+ anime**: seed now pulls 5 pages from Jikan (125 titles with real posters & synopses)
-- **Pagination API**: all list endpoints accept `skip` + `limit`; `/api/anime/all` also returns `total`
-- **Infinite horizontal scroll** on home rails (`onEndReached` → next page)
-- **Browse screen** (`/browse?type=trending|popular|latest|all|category:X`) — 2-col grid with infinite scroll
-- **Push notifications**:
-  - Toggle on Profile → requests permission, registers Expo Push Token with backend
-  - "Send test" button on Profile (sends via `/api/push/test`)
-  - Admin endpoint `/api/admin/push/broadcast` → `exp.host/--/api/v2/push/send` in batches of 100
-  - Admin creating a new anime auto-broadcasts to all users ("New anime available!")
-- **Lockout hardening**: identifier is email-only so cluster IP changes don't defeat the lockout
+### v1.1 — Scale + reach
+- 125 anime seeded (Jikan, 5 pages)
+- Pagination (`skip`/`limit`) on every list endpoint
+- Infinite horizontal scroll in home rails
+- `/browse` screen with 2-col grid + infinite scroll
+- Push notifications (toggle, test, admin broadcast, auto-broadcast on create)
+- Brute-force lockout uses email-only identifier
 
-## API (new in v1.1)
-- `GET /api/anime/all?skip=N&limit=M&sort=rating|year|title`
-- `GET /api/anime/category/{c}?skip=N&limit=M` → `{items,total,skip,limit}`
-- `POST /api/push/register` (auth) `{token, platform}`
-- `POST /api/push/unregister` (auth) `{token}`
-- `POST /api/push/test` (auth)
-- `POST /api/admin/push/broadcast` (admin) `{title, body, anime_id?}`
+### v1.2 — Rich content pipeline (new)
+- **Per-episode video URL** in admin dashboard (dynamic add/remove)
+- **Per-episode subtitle URL** (.vtt) in admin dashboard
+- **HLS (.m3u8)** and **MP4** both supported by the player (expo-av handles HLS natively; `overrideFileExtensionAndroid: "m3u8"` hint set when needed)
+- **WebVTT captions overlay**: custom parser in `src/vtt.ts` fetches `.vtt`, parses cues, displays the active cue over the video. Cross-platform (iOS/Android/web) since rendering uses React Native `<Text>`.
+- **CC toggle** appears only when the episode has a subtitle URL
+- **Format pill** in player top bar shows HLS/MP4 based on URL
+- **Admin UX**: each episode row shows HLS/MP4 + CC badges live as user types
 
-## Tests
-- Backend: 27/27 v1.0 regression + 17/18 v1.1 = **44/45 passed**
-- Brute force fix verified (`429` after 5 attempts)
-- Frontend critical flows verified
+## API
+- Episode model now includes `subtitle_url: Optional[str]`
+- All other endpoints unchanged from v1.1
+
+## Test status
+- Backend: 37/37 passing (31 v1.0/v1.1 regression + 6 v1.2 HLS/VTT tests)
+- Frontend: all v1.2 features confirmed working by testing agent
+
+## Credentials
+See `/app/memory/test_credentials.md`.
 
 ## Android export
-`app.json`: name `AnimeX Pro`, slug `animex-pro`, `INTERNET` permission, `expo-notifications` plugin with brand color, dark splash. Ready for `eas build -p android`.
-
-## Business lever
-Profile card surfaces `FREE` vs `PRO` plan → ready for Stripe/Razorpay subscription gating of premium tier.
+Ready for `eas build -p android`. `app.json`: `animex-pro`, dark splash, `INTERNET` permission, `expo-notifications` plugin.
