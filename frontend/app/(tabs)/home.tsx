@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -23,28 +23,105 @@ const { width } = Dimensions.get('window');
 const HERO_HEIGHT = Math.min(width * 1.25, 560);
 const POSTER_W = 130;
 const POSTER_H = 190;
+const PAGE_SIZE = 12;
+
+type RailKind = 'trending' | 'popular' | 'latest';
+
+function useRailPagination(kind: RailKind) {
+  const [items, setItems] = useState<Anime[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
+  const skipRef = useRef(0);
+
+  const load = useCallback(
+    async (reset = false) => {
+      if (loading || (!hasMore && !reset)) return;
+      setLoading(true);
+      const skip = reset ? 0 : skipRef.current;
+      try {
+        const fn =
+          kind === 'trending' ? api.trending : kind === 'popular' ? api.popular : api.latest;
+        const page = (await fn(skip, PAGE_SIZE)) as Anime[];
+        if (reset) {
+          setItems(page);
+          skipRef.current = page.length;
+        } else {
+          setItems((prev) => [...prev, ...page]);
+          skipRef.current = skip + page.length;
+        }
+        setHasMore(page.length === PAGE_SIZE);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [kind, loading, hasMore]
+  );
+
+  const reset = useCallback(() => {
+    skipRef.current = 0;
+    setHasMore(true);
+    load(true);
+  }, [load]);
+
+  useEffect(() => {
+    load(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return { items, loading, hasMore, loadMore: () => load(false), reset };
+}
 
 function Rail({
   title,
-  data,
+  kind,
+  filter,
+  onSeeAll,
   onPress,
   testID,
 }: {
   title: string;
-  data: Anime[];
+  kind: RailKind;
+  filter: string | null;
+  onSeeAll: () => void;
   onPress: (a: Anime) => void;
   testID?: string;
 }) {
-  if (!data || data.length === 0) return null;
+  const { items, loading, hasMore, loadMore } = useRailPagination(kind);
+  const filtered = filter ? items.filter((a) => a.categories.includes(filter)) : items;
+  if (!items.length && loading) {
+    return (
+      <View style={styles.rail}>
+        <Text style={styles.railTitle}>{title}</Text>
+        <ActivityIndicator color={Colors.primary} style={{ marginVertical: 20 }} />
+      </View>
+    );
+  }
+  if (!filtered.length) return null;
   return (
     <View style={styles.rail} testID={testID}>
-      <Text style={styles.railTitle}>{title}</Text>
+      <View style={styles.railHeader}>
+        <Text style={styles.railTitle}>{title}</Text>
+        <TouchableOpacity onPress={onSeeAll} testID={`see-all-${kind}`}>
+          <Text style={styles.seeAll}>See all ›</Text>
+        </TouchableOpacity>
+      </View>
       <FlatList
-        data={data}
+        data={filtered}
         keyExtractor={(a) => a.id}
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ paddingHorizontal: Spacing.md, gap: 12 }}
+        onEndReachedThreshold={0.6}
+        onEndReached={() => {
+          if (!filter && hasMore && !loading) loadMore();
+        }}
+        ListFooterComponent={
+          !filter && loading && items.length > 0 ? (
+            <View style={styles.loadMore}>
+              <ActivityIndicator color={Colors.primary} />
+            </View>
+          ) : null
+        }
         renderItem={({ item }) => (
           <TouchableOpacity
             testID={`anime-card-${item.id}`}
@@ -73,61 +150,51 @@ function Rail({
 export default function Home() {
   const router = useRouter();
   const { user } = useAuth();
-  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [trending, setTrending] = useState<Anime[]>([]);
-  const [popular, setPopular] = useState<Anime[]>([]);
-  const [latest, setLatest] = useState<Anime[]>([]);
+  const [trendingHero, setTrendingHero] = useState<Anime[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
   const [cont, setCont] = useState<any[]>([]);
   const [activeCat, setActiveCat] = useState<string | null>(null);
   const [heroIdx, setHeroIdx] = useState(0);
 
-  const load = useCallback(async () => {
+  const loadMeta = useCallback(async () => {
     try {
-      const [t, p, l, c, cw] = await Promise.all([
-        api.trending(),
-        api.popular(),
-        api.latest(),
+      const [hero, cats, cw] = await Promise.all([
+        api.trending(0, 6),
         api.categories(),
         api.continueWatching().catch(() => []),
       ]);
-      setTrending(t as Anime[]);
-      setPopular(p as Anime[]);
-      setLatest(l as Anime[]);
-      setCategories(c);
+      setTrendingHero(hero as Anime[]);
+      setCategories(cats);
       setCont(cw as any[]);
     } finally {
-      setLoading(false);
       setRefreshing(false);
     }
   }, []);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    loadMeta();
+  }, [loadMeta]);
 
   useFocusEffect(
     useCallback(() => {
-      api.continueWatching().then((cw) => setCont(cw as any[])).catch(() => {});
+      api
+        .continueWatching()
+        .then((cw) => setCont(cw as any[]))
+        .catch(() => {});
     }, [])
   );
 
   useEffect(() => {
-    if (trending.length <= 1) return;
-    const t = setInterval(() => setHeroIdx((i) => (i + 1) % trending.length), 6000);
+    if (trendingHero.length <= 1) return;
+    const t = setInterval(() => setHeroIdx((i) => (i + 1) % trendingHero.length), 6000);
     return () => clearInterval(t);
-  }, [trending.length]);
+  }, [trendingHero.length]);
 
-  const hero = trending[heroIdx];
+  const hero = trendingHero[heroIdx];
 
-  if (loading) {
-    return (
-      <View style={styles.loading}>
-        <ActivityIndicator color={Colors.primary} size="large" />
-      </View>
-    );
-  }
+  const openBrowse = (type: string, label: string) =>
+    router.push({ pathname: '/browse', params: { type, label } });
 
   return (
     <View style={styles.root} testID="home-screen">
@@ -143,13 +210,12 @@ export default function Home() {
             refreshing={refreshing}
             onRefresh={() => {
               setRefreshing(true);
-              load();
+              loadMeta();
             }}
             tintColor={Colors.primary}
           />
         }
       >
-        {/* Hero */}
         {hero ? (
           <TouchableOpacity
             activeOpacity={0.95}
@@ -179,6 +245,13 @@ export default function Home() {
                   </TouchableOpacity>
                 ) : null}
               </View>
+              <TouchableOpacity
+                style={styles.searchShortcut}
+                onPress={() => router.push('/(tabs)/search')}
+                testID="home-search-shortcut"
+              >
+                <Ionicons name="search" size={18} color="#fff" />
+              </TouchableOpacity>
             </View>
 
             <View style={styles.heroContent}>
@@ -189,7 +262,9 @@ export default function Home() {
               <View style={styles.heroMeta}>
                 <Text style={styles.heroMetaTxt}>{hero.year}</Text>
                 <View style={styles.dot} />
-                <Text style={styles.heroMetaTxt}>{hero.categories.slice(0, 2).join(' • ')}</Text>
+                <Text style={styles.heroMetaTxt}>
+                  {hero.categories.slice(0, 2).join(' • ')}
+                </Text>
                 <View style={styles.dot} />
                 <View style={styles.heroRating}>
                   <Ionicons name="star" size={12} color="#F59E0B" />
@@ -214,9 +289,8 @@ export default function Home() {
                   <Text style={styles.infoBtnTxt}>More Info</Text>
                 </TouchableOpacity>
               </View>
-              {/* dots */}
               <View style={styles.dots}>
-                {trending.slice(0, 5).map((_, i) => (
+                {trendingHero.slice(0, 5).map((_, i) => (
                   <View
                     key={i}
                     style={[styles.dotIndicator, i === heroIdx && styles.dotIndicatorActive]}
@@ -227,7 +301,6 @@ export default function Home() {
           </TouchableOpacity>
         ) : null}
 
-        {/* Continue watching */}
         {cont.length > 0 ? (
           <View style={styles.rail} testID="continue-watching-rail">
             <Text style={styles.railTitle}>Continue Watching</Text>
@@ -259,7 +332,9 @@ export default function Home() {
                       <View
                         style={[
                           styles.cwProgressBar,
-                          { width: `${Math.max(5, Math.min(100, item.progress * 100))}%` },
+                          {
+                            width: `${Math.max(5, Math.min(100, item.progress * 100))}%`,
+                          },
                         ]}
                       />
                     </View>
@@ -270,9 +345,13 @@ export default function Home() {
           </View>
         ) : null}
 
-        {/* Categories */}
         <View style={styles.rail}>
-          <Text style={styles.railTitle}>Categories</Text>
+          <View style={styles.railHeader}>
+            <Text style={styles.railTitle}>Categories</Text>
+            <TouchableOpacity onPress={() => openBrowse('all', 'All Anime')} testID="see-all-all">
+              <Text style={styles.seeAll}>See all ›</Text>
+            </TouchableOpacity>
+          </View>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -283,7 +362,8 @@ export default function Home() {
                 key={c}
                 testID={`category-chip-${c}`}
                 style={[styles.chip, activeCat === c && styles.chipActive]}
-                onPress={() => setActiveCat(activeCat === c ? null : c)}
+                onPress={() => openBrowse(`category:${c}`, c)}
+                onLongPress={() => setActiveCat(activeCat === c ? null : c)}
               >
                 <Text style={[styles.chipTxt, activeCat === c && styles.chipTxtActive]}>{c}</Text>
               </TouchableOpacity>
@@ -294,19 +374,25 @@ export default function Home() {
         <Rail
           testID="rail-trending"
           title="Trending Now"
-          data={activeCat ? trending.filter((a) => a.categories.includes(activeCat)) : trending}
+          kind="trending"
+          filter={activeCat}
+          onSeeAll={() => openBrowse('trending', 'Trending Now')}
           onPress={(a) => router.push(`/anime/${a.id}`)}
         />
         <Rail
           testID="rail-popular"
           title="Popular This Season"
-          data={activeCat ? popular.filter((a) => a.categories.includes(activeCat)) : popular}
+          kind="popular"
+          filter={activeCat}
+          onSeeAll={() => openBrowse('popular', 'Popular This Season')}
           onPress={(a) => router.push(`/anime/${a.id}`)}
         />
         <Rail
           testID="rail-latest"
           title="Latest Releases"
-          data={activeCat ? latest.filter((a) => a.categories.includes(activeCat)) : latest}
+          kind="latest"
+          filter={activeCat}
+          onSeeAll={() => openBrowse('latest', 'Latest Releases')}
           onPress={(a) => router.push(`/anime/${a.id}`)}
         />
       </ScrollView>
@@ -316,13 +402,7 @@ export default function Home() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: Colors.bg },
-  loading: { flex: 1, backgroundColor: Colors.bg, alignItems: 'center', justifyContent: 'center' },
-  hero: {
-    width,
-    height: HERO_HEIGHT,
-    backgroundColor: Colors.surface,
-    justifyContent: 'flex-end',
-  },
+  hero: { width, height: HERO_HEIGHT, backgroundColor: Colors.surface, justifyContent: 'flex-end' },
   heroTop: {
     position: 'absolute',
     top: 50,
@@ -330,6 +410,7 @@ const styles = StyleSheet.create({
     right: Spacing.md,
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
   },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   logoDot: {
@@ -354,13 +435,16 @@ const styles = StyleSheet.create({
     marginLeft: 8,
   },
   adminPillTxt: { color: Colors.primary, fontWeight: '700', fontSize: 11 },
-  heroContent: { padding: Spacing.lg, gap: 8 },
-  heroBadge: {
-    color: Colors.primary,
-    fontWeight: '800',
-    fontSize: 11,
-    letterSpacing: 1.5,
+  searchShortcut: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
+  heroContent: { padding: Spacing.lg, gap: 8 },
+  heroBadge: { color: Colors.primary, fontWeight: '800', fontSize: 11, letterSpacing: 1.5 },
   heroTitle: {
     color: '#fff',
     fontSize: 28,
@@ -397,6 +481,13 @@ const styles = StyleSheet.create({
   dotIndicator: { width: 18, height: 3, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.2)' },
   dotIndicatorActive: { backgroundColor: Colors.primary, width: 28 },
   rail: { marginTop: Spacing.lg },
+  railHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+    paddingHorizontal: Spacing.md,
+    marginBottom: Spacing.sm,
+  },
   railTitle: {
     color: '#fff',
     fontSize: 18,
@@ -404,6 +495,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     marginBottom: Spacing.sm,
   },
+  seeAll: { color: Colors.primary, fontSize: 13, fontWeight: '700' },
   posterCard: { width: POSTER_W },
   posterImg: {
     width: POSTER_W,
@@ -411,12 +503,7 @@ const styles = StyleSheet.create({
     borderRadius: Radius.md,
     backgroundColor: Colors.surface,
   },
-  posterTitle: {
-    color: '#fff',
-    fontSize: 13,
-    fontWeight: '700',
-    marginTop: 8,
-  },
+  posterTitle: { color: '#fff', fontSize: 13, fontWeight: '700', marginTop: 8 },
   posterMeta: { color: Colors.textSecondary, fontSize: 11, marginTop: 2 },
   ratingBadge: {
     position: 'absolute',
@@ -462,4 +549,5 @@ const styles = StyleSheet.create({
   cwTitle: { color: '#fff', fontWeight: '700', fontSize: 13 },
   cwProgressWrap: { height: 3, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.2)' },
   cwProgressBar: { height: 3, borderRadius: 2, backgroundColor: Colors.primary },
+  loadMore: { width: 60, justifyContent: 'center', alignItems: 'center' },
 });

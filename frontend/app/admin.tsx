@@ -114,6 +114,13 @@ export default function AdminDashboard() {
         })),
       };
       await api.adminCreateAnime(payload);
+      // Fire-and-forget broadcast so existing users are notified
+      api
+        .adminBroadcast(
+          'New anime available!',
+          `${payload.title} just dropped on AnimeX Pro — tap to watch.`
+        )
+        .catch(() => {});
       setModal(false);
       setForm((f) => ({ ...f, title: '', description: '', categories: [] }));
       load();

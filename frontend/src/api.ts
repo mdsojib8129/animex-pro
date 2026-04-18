@@ -56,11 +56,17 @@ export const api = {
   me: () => request('/auth/me', { auth: true }),
   logout: () => request('/auth/logout', { method: 'POST', auth: true }),
   // Anime
-  trending: () => request('/anime/trending'),
-  popular: () => request('/anime/popular'),
-  latest: () => request('/anime/latest'),
+  trending: (skip = 0, limit = 20) =>
+    request(`/anime/trending?skip=${skip}&limit=${limit}`),
+  popular: (skip = 0, limit = 20) =>
+    request(`/anime/popular?skip=${skip}&limit=${limit}`),
+  latest: (skip = 0, limit = 20) =>
+    request(`/anime/latest?skip=${skip}&limit=${limit}`),
+  all: (skip = 0, limit = 20, sort = 'rating') =>
+    request(`/anime/all?skip=${skip}&limit=${limit}&sort=${sort}`),
   categories: () => request<string[]>('/anime/categories'),
-  byCategory: (c: string) => request(`/anime/category/${encodeURIComponent(c)}`),
+  byCategory: (c: string, skip = 0, limit = 20) =>
+    request(`/anime/category/${encodeURIComponent(c)}?skip=${skip}&limit=${limit}`),
   search: (q: string) => request(`/anime/search?q=${encodeURIComponent(q)}`),
   getAnime: (id: string) => request(`/anime/${id}`),
   // Favorites
@@ -83,6 +89,18 @@ export const api = {
     request('/admin/anime', { method: 'POST', body: payload, auth: true }),
   adminDeleteAnime: (id: string) => request(`/admin/anime/${id}`, { method: 'DELETE', auth: true }),
   adminStats: () => request('/admin/stats', { auth: true }),
+  adminBroadcast: (title: string, body: string, anime_id?: string) =>
+    request('/admin/push/broadcast', {
+      method: 'POST',
+      body: { title, body, anime_id },
+      auth: true,
+    }),
+  // Push
+  registerPushToken: (token: string, platform = 'android') =>
+    request('/push/register', { method: 'POST', body: { token, platform }, auth: true }),
+  unregisterPushToken: (token: string) =>
+    request('/push/unregister', { method: 'POST', body: { token }, auth: true }),
+  sendTestPush: () => request('/push/test', { method: 'POST', auth: true }),
 };
 
 export type Episode = {

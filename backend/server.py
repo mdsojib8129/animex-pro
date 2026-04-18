@@ -128,6 +128,15 @@ class HistoryUpdate(BaseModel):
 class FavoriteReq(BaseModel):
     anime_id: str
 
+class PushTokenReq(BaseModel):
+    token: str
+    platform: str = "android"
+
+class BroadcastReq(BaseModel):
+    title: str
+    body: str
+    anime_id: Optional[str] = None
+
 # ----------------- Auth Endpoints -----------------
 @api_router.post("/auth/register")
 async def register(body: RegisterReq, response: Response):
@@ -224,28 +233,49 @@ def _clean_anime(a: dict) -> dict:
     return a
 
 @api_router.get("/anime/trending")
-async def get_trending():
-    items = await db.anime.find({"trending": True}, {"_id": 0}).limit(10).to_list(10)
+async def get_trending(skip: int = 0, limit: int = 20):
+    items = await db.anime.find({"trending": True}, {"_id": 0}).skip(skip).limit(limit).to_list(limit)
     return items
 
 @api_router.get("/anime/popular")
-async def get_popular():
-    items = await db.anime.find({"popular": True}, {"_id": 0}).limit(20).to_list(20)
+async def get_popular(skip: int = 0, limit: int = 20):
+    items = await db.anime.find({"popular": True}, {"_id": 0}).skip(skip).limit(limit).to_list(limit)
     return items
 
 @api_router.get("/anime/latest")
-async def get_latest():
-    items = await db.anime.find({"latest": True}, {"_id": 0}).limit(20).to_list(20)
+async def get_latest(skip: int = 0, limit: int = 20):
+    items = await db.anime.find({"latest": True}, {"_id": 0}).skip(skip).limit(limit).to_list(limit)
     return items
+
+@api_router.get("/anime/all")
+async def get_all(skip: int = 0, limit: int = 20, sort: str = "rating"):
+    # sort: rating | year | title
+    sort_field = "rating" if sort not in ("rating", "year", "title") else sort
+    direction = -1 if sort_field in ("rating", "year") else 1
+    items = (
+        await db.anime.find({}, {"_id": 0})
+        .sort(sort_field, direction)
+        .skip(skip)
+        .limit(limit)
+        .to_list(limit)
+    )
+    total = await db.anime.count_documents({})
+    return {"items": items, "total": total, "skip": skip, "limit": limit}
 
 @api_router.get("/anime/categories")
 async def get_categories():
     return ["Action", "Romance", "Comedy", "Adventure", "Fantasy", "Sci-Fi", "Drama"]
 
 @api_router.get("/anime/category/{category}")
-async def get_by_category(category: str):
-    items = await db.anime.find({"categories": category}, {"_id": 0}).limit(50).to_list(50)
-    return items
+async def get_by_category(category: str, skip: int = 0, limit: int = 20):
+    items = (
+        await db.anime.find({"categories": category}, {"_id": 0})
+        .skip(skip)
+        .limit(limit)
+        .to_list(limit)
+    )
+    total = await db.anime.count_documents({"categories": category})
+    return {"items": items, "total": total, "skip": skip, "limit": limit}
 
 @api_router.get("/anime/search")
 async def search_anime(q: str = ""):
@@ -378,6 +408,79 @@ async def admin_stats(admin: dict = Depends(require_admin)):
         "favorites": await db.favorites.count_documents({}),
         "history_entries": await db.history.count_documents({}),
     }
+
+# ----------------- Push Notifications -----------------
+EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
+
+@api_router.post("/push/register")
+async def register_push_token(body: PushTokenReq, user: dict = Depends(get_current_user)):
+    await db.push_tokens.update_one(
+        {"token": body.token},
+        {"$set": {
+            "token": body.token,
+            "user_id": user["id"],
+            "platform": body.platform,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }},
+        upsert=True,
+    )
+    return {"ok": True}
+
+@api_router.post("/push/unregister")
+async def unregister_push_token(body: PushTokenReq, user: dict = Depends(get_current_user)):
+    await db.push_tokens.delete_one({"token": body.token, "user_id": user["id"]})
+    return {"ok": True}
+
+@api_router.post("/push/test")
+async def send_test_push(user: dict = Depends(get_current_user)):
+    """Send a test notification to the current user's devices."""
+    tokens = await db.push_tokens.find({"user_id": user["id"]}, {"_id": 0, "token": 1}).to_list(50)
+    if not tokens:
+        raise HTTPException(status_code=404, detail="No push tokens registered")
+    messages = [
+        {
+            "to": t["token"],
+            "sound": "default",
+            "title": "AnimeX Pro",
+            "body": "Test notification — push notifications are working!",
+            "data": {"type": "test"},
+        }
+        for t in tokens
+    ]
+    try:
+        async with httpx.AsyncClient(timeout=10) as http_client:
+            r = await http_client.post(EXPO_PUSH_URL, json=messages)
+            return {"ok": True, "sent": len(messages), "response": r.json()}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Push failed: {e}")
+
+@api_router.post("/admin/push/broadcast")
+async def admin_broadcast(body: BroadcastReq, admin: dict = Depends(require_admin)):
+    """Admin broadcast — notify all users about new episodes."""
+    tokens = await db.push_tokens.find({}, {"_id": 0, "token": 1}).to_list(5000)
+    if not tokens:
+        return {"ok": True, "sent": 0}
+    messages = [
+        {
+            "to": t["token"],
+            "sound": "default",
+            "title": body.title,
+            "body": body.body,
+            "data": {"type": "new_episode", "anime_id": body.anime_id or ""},
+        }
+        for t in tokens
+    ]
+    # Send in batches of 100 (Expo limit)
+    sent = 0
+    try:
+        async with httpx.AsyncClient(timeout=15) as http_client:
+            for i in range(0, len(messages), 100):
+                batch = messages[i : i + 100]
+                await http_client.post(EXPO_PUSH_URL, json=batch)
+                sent += len(batch)
+    except Exception as e:
+        logger.warning("Broadcast partial failure: %s", e)
+    return {"ok": True, "sent": sent}
 
 # ----------------- Root -----------------
 @api_router.get("/")
@@ -555,17 +658,17 @@ async def seed_admin():
 
 async def seed_anime():
     count = await db.anime.count_documents({})
-    if count > 0:
+    if count >= 100:
         logger.info("Anime already seeded (%d docs)", count)
         return
 
-    # Try Jikan API first for real anime data
+    # Try Jikan API for real anime data — fetch 5 pages (≈125 anime)
     docs = []
     try:
-        async with httpx.AsyncClient(timeout=8.0) as http_client:
-            for page in (1, 2):
+        async with httpx.AsyncClient(timeout=12.0) as http_client:
+            for page in range(1, 6):
                 r = await http_client.get(
-                    f"https://api.jikan.moe/v4/top/anime?limit=12&page={page}"
+                    f"https://api.jikan.moe/v4/top/anime?limit=25&page={page}"
                 )
                 if r.status_code != 200:
                     break
@@ -578,7 +681,6 @@ async def seed_anime():
                     if not poster:
                         continue
                     genres = [g.get("name") for g in a.get("genres", []) if g.get("name")]
-                    # Map to our categories
                     mapped = []
                     for g in genres:
                         if g in JIKAN_GENRE_MAP:
@@ -587,25 +689,25 @@ async def seed_anime():
                         mapped = ["Action"]
                     year = a.get("year") or 2024
                     score = a.get("score") or 8.0
-                    total = idx + (page - 1) * 12
+                    total = idx + (page - 1) * 25
                     doc = {
                         "id": str(uuid.uuid4()),
                         "title": title,
-                        "description": synopsis[:400],
+                        "description": synopsis[:500],
                         "banner": poster,
                         "poster": poster,
                         "categories": mapped[:3],
                         "rating": float(score),
                         "year": int(year),
                         "status": a.get("status", "ongoing").lower().replace(" ", "_"),
-                        "trending": total < 6,
-                        "popular": total < 16,
-                        "latest": total >= 6,
+                        "trending": total < 15,
+                        "popular": total < 50,
+                        "latest": total >= 10,
                         "episodes": _make_episodes(8),
                         "created_at": datetime.now(timezone.utc).isoformat(),
                     }
                     docs.append(doc)
-                await asyncio.sleep(1.0)  # Jikan rate limit
+                await asyncio.sleep(1.1)  # Jikan rate limit ~3 req/sec
     except Exception as e:
         logger.warning("Jikan seed failed, using fallback: %s", e)
         docs = []
@@ -619,6 +721,9 @@ async def seed_anime():
             docs.append(d)
 
     if docs:
+        # Clear old seed to avoid duplicate titles conflict
+        if count > 0 and count < 100:
+            await db.anime.delete_many({})
         await db.anime.insert_many(docs)
         logger.info("Seeded %d anime", len(docs))
 

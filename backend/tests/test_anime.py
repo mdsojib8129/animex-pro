@@ -50,13 +50,17 @@ class TestAnimeEndpoints:
         assert "Romance" in data
 
     def test_get_by_category(self, base_url, api_client):
-        """GET /api/anime/category/{name} returns filtered list"""
+        """GET /api/anime/category/{name} returns filtered list with pagination (v2.0)"""
         response = api_client.get(f"{base_url}/api/anime/category/Action")
         assert response.status_code == 200
         data = response.json()
-        assert isinstance(data, list)
-        if len(data) > 0:
-            anime = data[0]
+        # v2.0: Returns {items, total, skip, limit}
+        assert isinstance(data, dict)
+        assert "items" in data
+        assert "total" in data
+        items = data["items"]
+        if len(items) > 0:
+            anime = items[0]
             assert "Action" in anime.get("categories", [])
 
     def test_search_anime(self, base_url, api_client):

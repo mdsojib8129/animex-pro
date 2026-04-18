@@ -7,18 +7,27 @@ import {
   ScrollView,
   Image,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from '../../src/auth';
 import { api } from '../../src/api';
 import { Colors, Spacing, Radius } from '../../src/theme';
+import {
+  registerForPushNotifications,
+  unregisterPushNotifications,
+  PUSH_TOKEN_KEY,
+} from '../../src/push';
 
 export default function Profile() {
   const router = useRouter();
   const { user, logout } = useAuth();
   const [stats, setStats] = useState({ favorites: 0, watching: 0 });
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushLoading, setPushLoading] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -29,8 +38,41 @@ export default function Profile() {
         ]);
         setStats({ favorites: favs.length, watching: cw.length });
       } catch {}
+      const tok = await AsyncStorage.getItem(PUSH_TOKEN_KEY);
+      setPushEnabled(!!tok);
     })();
   }, []);
+
+  const togglePush = async () => {
+    setPushLoading(true);
+    try {
+      if (pushEnabled) {
+        await unregisterPushNotifications();
+        setPushEnabled(false);
+      } else {
+        const tok = await registerForPushNotifications();
+        if (tok) {
+          setPushEnabled(true);
+        } else {
+          Alert.alert(
+            'Notifications unavailable',
+            'Please enable notifications in device settings. (Notifications require a physical device, not simulator or web.)'
+          );
+        }
+      }
+    } finally {
+      setPushLoading(false);
+    }
+  };
+
+  const sendTestPush = async () => {
+    try {
+      const res: any = await api.sendTestPush();
+      Alert.alert('Test sent', `Pushed to ${res.sent} device(s)`);
+    } catch (e: any) {
+      Alert.alert('Could not send', e?.message || 'No device registered');
+    }
+  };
 
   const confirmLogout = () => {
     Alert.alert('Sign out?', 'You will be returned to the login screen.', [
@@ -39,6 +81,7 @@ export default function Profile() {
         text: 'Sign out',
         style: 'destructive',
         onPress: async () => {
+          await unregisterPushNotifications();
           await logout();
           router.replace('/auth/login');
         },
@@ -97,6 +140,43 @@ export default function Profile() {
           </View>
         </View>
 
+        {/* Push notifications toggle */}
+        <View style={styles.pushCard} testID="push-card">
+          <View style={styles.pushIcon}>
+            <Ionicons
+              name={pushEnabled ? 'notifications' : 'notifications-off'}
+              size={20}
+              color={Colors.primary}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.pushTitle}>New episode alerts</Text>
+            <Text style={styles.pushDesc}>
+              {pushEnabled
+                ? 'You will get a push when new episodes drop.'
+                : 'Enable push notifications for new episodes.'}
+            </Text>
+          </View>
+          <TouchableOpacity
+            onPress={togglePush}
+            disabled={pushLoading}
+            style={[styles.sw, pushEnabled && styles.swOn]}
+            testID="push-toggle"
+          >
+            {pushLoading ? (
+              <ActivityIndicator size="small" color="#fff" />
+            ) : (
+              <View style={[styles.swDot, pushEnabled && styles.swDotOn]} />
+            )}
+          </TouchableOpacity>
+        </View>
+        {pushEnabled ? (
+          <TouchableOpacity style={styles.testBtn} onPress={sendTestPush} testID="push-test-btn">
+            <Ionicons name="send" size={14} color={Colors.primary} />
+            <Text style={styles.testBtnTxt}>Send a test notification</Text>
+          </TouchableOpacity>
+        ) : null}
+
         <View style={styles.menu}>
           <MenuItem
             icon="heart"
@@ -105,10 +185,10 @@ export default function Profile() {
             testID="menu-favorites"
           />
           <MenuItem
-            icon="time"
-            label="Continue Watching"
-            onPress={() => router.push('/(tabs)/home')}
-            testID="menu-continue"
+            icon="film"
+            label="Browse All Anime"
+            onPress={() => router.push({ pathname: '/browse', params: { type: 'all', label: 'All Anime' } })}
+            testID="menu-browse"
           />
           {user.role === 'admin' ? (
             <MenuItem
@@ -118,7 +198,6 @@ export default function Profile() {
               testID="menu-admin"
             />
           ) : null}
-          <MenuItem icon="notifications" label="Notifications" onPress={() => {}} testID="menu-notifications" />
           <MenuItem icon="settings" label="Settings" onPress={() => {}} testID="menu-settings" />
           <MenuItem icon="help-circle" label="Help & Support" onPress={() => {}} testID="menu-help" />
         </View>
@@ -128,7 +207,7 @@ export default function Profile() {
           <Text style={styles.logoutTxt}>Sign out</Text>
         </TouchableOpacity>
 
-        <Text style={styles.footer}>AnimeX Pro v1.0</Text>
+        <Text style={styles.footer}>AnimeX Pro v1.1</Text>
       </ScrollView>
     </SafeAreaView>
   );
@@ -245,4 +324,54 @@ const styles = StyleSheet.create({
   },
   logoutTxt: { color: Colors.error, fontWeight: '800' },
   footer: { textAlign: 'center', color: Colors.textDisabled, fontSize: 11, marginTop: Spacing.md },
+  pushCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginHorizontal: Spacing.md,
+    marginBottom: 8,
+    padding: 14,
+    borderRadius: Radius.lg,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  pushIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: 'rgba(225,29,72,0.15)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pushTitle: { color: '#fff', fontWeight: '800', fontSize: 14 },
+  pushDesc: { color: Colors.textSecondary, fontSize: 11, marginTop: 2 },
+  sw: {
+    width: 46,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: Colors.surfaceElevated,
+    padding: 2,
+    justifyContent: 'center',
+    alignItems: 'flex-start',
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  swOn: { backgroundColor: Colors.primary, borderColor: Colors.primary, alignItems: 'flex-end' },
+  swDot: { width: 20, height: 20, borderRadius: 10, backgroundColor: '#666' },
+  swDotOn: { backgroundColor: '#fff' },
+  testBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginHorizontal: Spacing.md,
+    marginBottom: Spacing.md,
+    paddingVertical: 10,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+    borderColor: Colors.primary,
+    backgroundColor: 'rgba(225,29,72,0.08)',
+  },
+  testBtnTxt: { color: Colors.primary, fontWeight: '800', fontSize: 12 },
 });
