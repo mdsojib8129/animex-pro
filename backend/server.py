@@ -153,12 +153,50 @@ async def register(body: RegisterReq, response: Response):
         "user": {"id": user_id, "email": email, "name": body.name, "role": "user", "avatar": None},
     }
 
+MAX_LOGIN_ATTEMPTS = 5
+LOCKOUT_MINUTES = 15
+
+async def _check_lockout(identifier: str):
+    rec = await db.login_attempts.find_one({"identifier": identifier})
+    if rec and rec.get("count", 0) >= MAX_LOGIN_ATTEMPTS:
+        locked_until = rec.get("locked_until")
+        if locked_until:
+            try:
+                lu = datetime.fromisoformat(locked_until)
+                if datetime.now(timezone.utc) < lu:
+                    raise HTTPException(
+                        status_code=429,
+                        detail="Too many failed attempts. Please try again later.",
+                    )
+                else:
+                    await db.login_attempts.delete_one({"identifier": identifier})
+            except ValueError:
+                await db.login_attempts.delete_one({"identifier": identifier})
+
+async def _record_failed_login(identifier: str):
+    rec = await db.login_attempts.find_one({"identifier": identifier})
+    count = (rec.get("count", 0) if rec else 0) + 1
+    update = {"identifier": identifier, "count": count, "updated_at": datetime.now(timezone.utc).isoformat()}
+    if count >= MAX_LOGIN_ATTEMPTS:
+        update["locked_until"] = (
+            datetime.now(timezone.utc) + timedelta(minutes=LOCKOUT_MINUTES)
+        ).isoformat()
+    await db.login_attempts.update_one(
+        {"identifier": identifier}, {"$set": update}, upsert=True
+    )
+
 @api_router.post("/auth/login")
-async def login(body: LoginReq, response: Response):
+async def login(body: LoginReq, request: Request, response: Response):
     email = body.email.lower().strip()
+    ip = request.client.host if request.client else "unknown"
+    identifier = f"{ip}:{email}"
+    await _check_lockout(identifier)
     user = await db.users.find_one({"email": email})
     if not user or not verify_password(body.password, user["password_hash"]):
+        await _record_failed_login(identifier)
         raise HTTPException(status_code=401, detail="Invalid email or password")
+    # Clear attempts on success
+    await db.login_attempts.delete_one({"identifier": identifier})
     token = create_access_token(user["id"], email, user.get("role", "user"))
     return {
         "access_token": token,
@@ -592,6 +630,7 @@ async def ensure_indexes():
     await db.anime.create_index("categories")
     await db.favorites.create_index([("user_id", 1), ("anime_id", 1)], unique=True)
     await db.history.create_index([("user_id", 1), ("anime_id", 1), ("episode_id", 1)], unique=True)
+    await db.login_attempts.create_index("identifier", unique=True)
 
 async def write_test_credentials():
     memory_dir = Path("/app/memory")
